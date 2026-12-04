@@ -7,8 +7,8 @@
     "lint:bpmn": "bpmnlint --max-warnings=0 'examples/**/src/main/resources/*.bpmn'"
   },
   "devDependencies": {
-    "@miragon/bpmnlint-plugin-rules": "0.9.0",
-    "bpmnlint": "11.13.0",
-    "zeebe-bpmn-moddle": "1.18.0"
+    "@miragon/bpmnlint-plugin-rules": "0.24.1",
+    "bpmnlint": "12.1.1",
+    "zeebe-bpmn-moddle": "2.0.0"
   }
 }
