@@ -18,6 +18,9 @@ updates:
     patterns:
       - "*"
     multi-ecosystem-group: "backend"
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
 
   # Backend infrastructure images
   - package-ecosystem: "docker-compose"
@@ -26,6 +29,35 @@ updates:
     patterns:
       - "*"
     multi-ecosystem-group: "backend"
+    cooldown:
+      default-days: 7
+
+  # BPMN lint tooling (bpmnlint + plugins) — standalone, not part of the backend stack
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    groups:
+      npm:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        update-types:
+          - "patch"
+          - "minor"
+          - "major"
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
 
   # GitHub Actions — standalone, keeps its own cooldown and security grouping
   - package-ecosystem: "github-actions"
