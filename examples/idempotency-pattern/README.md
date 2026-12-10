@@ -131,15 +131,21 @@ class SendConfirmationMailWorker(
         @Variable("membershipId") membershipId: String
     ) {
         log.debug { "Received Zeebe job to send confirmation mail: $membershipId" }
-        useCase.sendConfirmationMail(
-            MembershipId(UUID.fromString(membershipId)),
-            job.operationId(membershipId)
-        )
+        val id = MembershipId(UUID.fromString(membershipId))
+        useCase.sendConfirmationMail(id, OperationId.of(id, job.elementId, job.elementInstanceKey))
     }
 }
+```
 
-internal fun ActivatedJob.operationId(membershipId: String) =
-    OperationId("$membershipId-$elementId-$elementInstanceKey")
+The value object owns the format:
+
+```kotlin
+data class OperationId(val value: String) {
+    companion object {
+        fun of(membershipId: MembershipId, elementId: String, elementInstanceKey: Long) =
+            OperationId("${membershipId.value}-$elementId-$elementInstanceKey")
+    }
+}
 ```
 
 **Composite OperationId Construction:**

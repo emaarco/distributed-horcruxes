@@ -119,10 +119,8 @@ Workers construct the composite `OperationId`; the service wraps its business lo
 ```kotlin
 @JobWorker(type = ServiceTasks.MEMBERSHIP_SEND_WELCOME_MAIL)
 fun sendWelcomeMail(job: ActivatedJob, @Variable("membershipId") membershipId: String) {
-    useCase.sendWelcomeMail(
-        MembershipId(UUID.fromString(membershipId)),
-        job.operationId(membershipId), // membershipId-elementId-elementInstanceKey
-    )
+    val id = MembershipId(UUID.fromString(membershipId))
+    useCase.sendWelcomeMail(id, OperationId.of(id, job.elementId, job.elementInstanceKey))
 }
 ```
 

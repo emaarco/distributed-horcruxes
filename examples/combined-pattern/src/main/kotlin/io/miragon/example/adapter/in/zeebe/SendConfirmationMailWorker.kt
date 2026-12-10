@@ -6,6 +6,7 @@ import io.camunda.client.api.response.ActivatedJob
 import io.miragon.example.adapter.process.ServiceTasks
 import io.miragon.example.application.port.`in`.SendConfirmationMailUseCase
 import io.miragon.example.domain.MembershipId
+import io.miragon.example.domain.OperationId
 import mu.KotlinLogging
 import org.springframework.stereotype.Component
 import java.util.*
@@ -18,9 +19,7 @@ class SendConfirmationMailWorker(private val useCase: SendConfirmationMailUseCas
     @JobWorker(type = ServiceTasks.MEMBERSHIP_SEND_CONFIRMATION_MAIL)
     fun sendConfirmationMail(job: ActivatedJob, @Variable("membershipId") membershipId: String) {
         log.debug { "Received Zeebe job to send confirmation mail: $membershipId" }
-        useCase.sendConfirmationMail(
-            MembershipId(UUID.fromString(membershipId)),
-            job.operationId(membershipId)
-        )
+        val id = MembershipId(UUID.fromString(membershipId))
+        useCase.sendConfirmationMail(id, OperationId.of(id, job.elementId, job.elementInstanceKey))
     }
 }

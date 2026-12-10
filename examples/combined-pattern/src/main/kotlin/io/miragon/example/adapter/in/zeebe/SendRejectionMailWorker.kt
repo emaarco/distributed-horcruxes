@@ -6,6 +6,7 @@ import io.camunda.client.api.response.ActivatedJob
 import io.miragon.example.adapter.process.ServiceTasks
 import io.miragon.example.application.port.`in`.SendRejectionMailUseCase
 import io.miragon.example.domain.MembershipId
+import io.miragon.example.domain.OperationId
 import mu.KotlinLogging
 import org.springframework.stereotype.Component
 import java.util.*
@@ -18,9 +19,7 @@ class SendRejectionMailWorker(private val useCase: SendRejectionMailUseCase) {
     @JobWorker(type = ServiceTasks.MEMBERSHIP_SEND_REJECTION_MAIL)
     fun sendRejectionMail(job: ActivatedJob, @Variable("membershipId") membershipId: String) {
         log.debug { "Received Zeebe job to send rejection mail: $membershipId" }
-        useCase.sendRejectionMail(
-            MembershipId(UUID.fromString(membershipId)),
-            job.operationId(membershipId)
-        )
+        val id = MembershipId(UUID.fromString(membershipId))
+        useCase.sendRejectionMail(id, OperationId.of(id, job.elementId, job.elementInstanceKey))
     }
 }

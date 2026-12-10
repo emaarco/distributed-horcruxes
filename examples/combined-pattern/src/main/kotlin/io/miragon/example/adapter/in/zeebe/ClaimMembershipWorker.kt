@@ -7,6 +7,7 @@ import io.miragon.example.adapter.process.ServiceTasks
 import io.miragon.example.adapter.process.ProcessVariables
 import io.miragon.example.application.port.`in`.ClaimMembershipUseCase
 import io.miragon.example.domain.MembershipId
+import io.miragon.example.domain.OperationId
 import mu.KotlinLogging
 import org.springframework.stereotype.Component
 import java.util.*
@@ -19,10 +20,8 @@ class ClaimMembershipWorker(private val useCase: ClaimMembershipUseCase) {
     @JobWorker(type = ServiceTasks.MEMBERSHIP_CLAIM_MEMBERSHIP)
     fun claimMembership(job: ActivatedJob, @Variable("membershipId") membershipId: String): Map<String, Boolean> {
         log.debug { "Received Zeebe job to claim membership: $membershipId" }
-        val hasEmptySpots = useCase.claim(
-            MembershipId(UUID.fromString(membershipId)),
-            job.operationId(membershipId)
-        )
+        val id = MembershipId(UUID.fromString(membershipId))
+        val hasEmptySpots = useCase.claim(id, OperationId.of(id, job.elementId, job.elementInstanceKey))
         return mapOf(ProcessVariables.HAS_EMPTY_SPOTS to hasEmptySpots)
     }
 }
