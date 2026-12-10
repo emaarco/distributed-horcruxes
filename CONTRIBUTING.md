@@ -41,8 +41,9 @@ PostgreSQL and Elasticsearch:
 - Zeebe gRPC on `localhost:26500`, REST and Operate on `localhost:8080` (`demo` / `demo`)
 - PostgreSQL on `localhost:5432`, database `example_database`, user `admin` / `admin`
 
-The examples recreate their schema on every start (`ddl-auto: create`, or `create-drop` in outbox-pattern and
-saga-pattern).
+combined-pattern manages its tables with Flyway migrations in its own Postgres schema `combined_pattern`, so its data
+survives restarts (reset with `docker compose -f stack/docker-compose.yml down -v`). The other examples recreate their
+schema on every start (`ddl-auto: create`, or `create-drop` in outbox-pattern and saga-pattern).
 
 ## Running an example
 
