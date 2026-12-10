@@ -23,3 +23,16 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
+
+namastack:
+  outbox:
+    polling:
+      fixed:
+        interval: 200ms
+    retry:
+      policy: exponential
+      max-retries: 10
+      exponential:
+        initial-delay: 1s
+        multiplier: 2.0
+        max-delay: 1m
