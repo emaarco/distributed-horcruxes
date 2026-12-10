@@ -214,9 +214,17 @@ Messages: `miravelo.registrationSubmitted` (start), `miravelo.membershipConfirme
 
 ### Database Configuration
 
-- PostgreSQL with Hibernate JPA
-- `ddl-auto: create` - Database schema recreated on each startup (development only)
-- Each example has its own database schema but connects to same database
+- PostgreSQL with Hibernate JPA, all examples connect to the same database `example_database`
+- combined-pattern: Flyway migrations in `src/main/resources/db/migration` own the schema, Hibernate only validates
+  (`ddl-auto: validate`). It uses its own Postgres schema `combined_pattern` (`currentSchema` in the JDBC URL plus
+  `spring.flyway.default-schema`), so its tables don't collide with the other examples
+- Migrated data survives app restarts; reset it with `docker-compose down -v`
+- The other examples still recreate their tables on startup (`ddl-auto: create`, `create-drop` in outbox-pattern and
+  saga-pattern)
+- namastack-outbox: its schema initialization is disabled, `V2__create_outbox_tables.sql` is a verbatim copy of the
+  library's `schema/postgres/outbox-tables.sql`. `NamastackOutboxSchemaTest` compares that script with the snapshot in
+  `src/test/resources/namastack/`. When a namastack upgrade fails it, add a new migration with the schema difference
+  (never edit an applied one), then update the snapshot
 
 ### Testing
 

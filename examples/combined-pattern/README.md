@@ -106,7 +106,10 @@ fun publish(message: ProcessMessage) {
 }
 ```
 
-Polling and retries are configured in `application.yml` under `namastack.outbox`.
+Polling and retries are configured in `application.yml` under `namastack.outbox`. The outbox tables are created by a
+Flyway migration (a copy of the library's Postgres script), not by the library itself, so one mechanism owns the whole
+schema. A unit test compares the library's script with a snapshot and fails when a namastack upgrade changes it: add a
+new migration with the difference, then update the snapshot.
 
 ### **Inbound: Idempotent Workers**
 

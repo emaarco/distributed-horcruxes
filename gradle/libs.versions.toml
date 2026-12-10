@@ -20,6 +20,8 @@ jpa = { module = 'org.springframework.boot:spring-boot-starter-data-jpa', versio
 
 # Database
 postgres = { module = 'org.postgresql:postgresql', version.ref = 'postgres_version' }
+flyway = { module = "org.springframework.boot:spring-boot-starter-flyway", version.ref = "spring_version" }
+flywayPostgres = { module = "org.flywaydb:flyway-database-postgresql" }
 
 # Outbox
 namastackOutbox = { module = "io.namastack:namastack-outbox-starter-jdbc", version.ref = "namastack_outbox_version" }
