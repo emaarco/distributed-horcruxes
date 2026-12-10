@@ -22,9 +22,7 @@ class SendWelcomeMailWorker(private val useCase: SendWelcomeMailUseCase) {
         @Variable("membershipId") membershipId: String
     ) {
         log.debug { "Received Zeebe job to send welcome mail: $membershipId" }
-        useCase.sendWelcomeMail(
-            MembershipId(UUID.fromString(membershipId)),
-            OperationId("$membershipId-${job.elementId}")
-        )
+        val id = MembershipId(UUID.fromString(membershipId))
+        useCase.sendWelcomeMail(id, OperationId.of(id, job.elementId, job.elementInstanceKey))
     }
 }

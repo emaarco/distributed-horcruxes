@@ -43,7 +43,7 @@ together:
    `ProcessMessage` in the namastack outbox inside the service transaction, keyed by the `membershipId`. The library
    polls every 200ms and hands each record to `ProcessMessagePublisher`, which publishes it to Zeebe with a unique
    `messageId`. Failed publishes are retried with exponential backoff.
-2. **Inbound (Idempotency)** — every job worker builds a composite `OperationId` (`membershipId-elementId`) and
+2. **Inbound (Idempotency)** — every job worker builds a composite `OperationId` (`membershipId-elementId-elementInstanceKey`) and
    the services wrap their business logic in a central `IdempotentOperationExecutor` that applies the
    **Check → Execute → Record** pattern against the `processed_operations` table, all inside one
    `@Transactional` boundary.
@@ -119,10 +119,8 @@ Workers construct the composite `OperationId`; the service wraps its business lo
 ```kotlin
 @JobWorker(type = ServiceTasks.MEMBERSHIP_SEND_WELCOME_MAIL)
 fun sendWelcomeMail(job: ActivatedJob, @Variable("membershipId") membershipId: String) {
-    useCase.sendWelcomeMail(
-        MembershipId(UUID.fromString(membershipId)),
-        OperationId("$membershipId-${job.elementId}"),
-    )
+    val id = MembershipId(UUID.fromString(membershipId))
+    useCase.sendWelcomeMail(id, OperationId.of(id, job.elementId, job.elementInstanceKey))
 }
 ```
 
@@ -178,7 +176,7 @@ sequenceDiagram
 
     Note over Zeebe,DB: Inbound path (Idempotency)
     Zeebe ->> Worker: 6. Trigger job (may be a retry)
-    Worker ->> Worker: 7. Build operationId (membershipId-elementId)
+    Worker ->> Worker: 7. Build operationId (membershipId-elementId-elementInstanceKey)
     Worker ->> DB: 8. Check processed_operations
     alt Already processed
         Worker -->> Zeebe: 9a. Skip side effect, complete job

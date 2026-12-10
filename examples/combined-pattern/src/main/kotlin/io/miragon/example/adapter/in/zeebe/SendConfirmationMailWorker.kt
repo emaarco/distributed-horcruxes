@@ -19,9 +19,7 @@ class SendConfirmationMailWorker(private val useCase: SendConfirmationMailUseCas
     @JobWorker(type = ServiceTasks.MEMBERSHIP_SEND_CONFIRMATION_MAIL)
     fun sendConfirmationMail(job: ActivatedJob, @Variable("membershipId") membershipId: String) {
         log.debug { "Received Zeebe job to send confirmation mail: $membershipId" }
-        useCase.sendConfirmationMail(
-            MembershipId(UUID.fromString(membershipId)),
-            OperationId("$membershipId-${job.elementId}")
-        )
+        val id = MembershipId(UUID.fromString(membershipId))
+        useCase.sendConfirmationMail(id, OperationId.of(id, job.elementId, job.elementInstanceKey))
     }
 }

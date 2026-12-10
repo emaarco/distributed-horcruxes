@@ -23,10 +23,8 @@ class ClaimMembershipWorker(private val useCase: ClaimMembershipUseCase) {
         @Variable("membershipId") membershipId: String
     ): Map<String, Boolean> {
         log.debug { "Received Zeebe job to claim membership: $membershipId" }
-        val hasEmptySpots = useCase.claim(
-            MembershipId(UUID.fromString(membershipId)),
-            OperationId("$membershipId-${job.elementId}")
-        )
+        val id = MembershipId(UUID.fromString(membershipId))
+        val hasEmptySpots = useCase.claim(id, OperationId.of(id, job.elementId, job.elementInstanceKey))
         return mapOf(ProcessVariables.HAS_EMPTY_SPOTS to hasEmptySpots)
     }
 }

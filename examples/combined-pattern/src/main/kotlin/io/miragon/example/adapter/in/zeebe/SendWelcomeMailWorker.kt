@@ -19,9 +19,7 @@ class SendWelcomeMailWorker(private val useCase: SendWelcomeMailUseCase) {
     @JobWorker(type = ServiceTasks.MEMBERSHIP_SEND_WELCOME_MAIL)
     fun sendWelcomeMail(job: ActivatedJob, @Variable("membershipId") membershipId: String) {
         log.debug { "Received Zeebe job to send welcome mail: $membershipId" }
-        useCase.sendWelcomeMail(
-            MembershipId(UUID.fromString(membershipId)),
-            OperationId("$membershipId-${job.elementId}")
-        )
+        val id = MembershipId(UUID.fromString(membershipId))
+        useCase.sendWelcomeMail(id, OperationId.of(id, job.elementId, job.elementInstanceKey))
     }
 }

@@ -21,10 +21,12 @@ class ClaimMembershipWorkerTest {
         // Given
         val membershipIdString = "123e4567-e89b-12d3-a456-426614174000"
         val elementId = "serviceTask_claimMembership"
+        val elementInstanceKey = 2251799813685374L
         val membershipId = MembershipId(UUID.fromString(membershipIdString))
-        val operationId = OperationId("$membershipIdString-$elementId")
+        val operationId = OperationId("$membershipIdString-$elementId-$elementInstanceKey")
         val activatedJob = mockk<ActivatedJob>(relaxed = true)
         every { activatedJob.elementId } returns elementId
+        every { activatedJob.elementInstanceKey } returns elementInstanceKey
         every { useCase.claim(membershipId, operationId) } returns true
 
         // When
