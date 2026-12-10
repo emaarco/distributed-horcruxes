@@ -22,8 +22,6 @@ repositories {
 dependencies {
     implementation(libs.bundles.defaultService)
     implementation(libs.bundles.database)
-    implementation(libs.flyway)
-    implementation(libs.flywayPostgres)
     implementation(libs.namastackOutbox)
     implementation(libs.jacksonKotlin)
     testImplementation(libs.bundles.test)
