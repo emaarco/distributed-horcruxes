@@ -12,7 +12,8 @@ failures and ensures message delivery consistency.
 Your service writes to its database and talks to Zeebe, two systems with their own commits and no coordinator
 between them. That is the distributed transaction problem described in [CHALLENGES.md](../../CHALLENGES.md). When the service messages Zeebe inside its transaction, the process can start on data that is rolled back
 ([phantom instances](../../CHALLENGES.md#1-phantom-instance-process-runs-without-data-)) or not committed yet ([stale reads](../../CHALLENGES.md#2-premature-execution-reading-stale-data-)), and messages can overtake each other ([overwritten data](../../CHALLENGES.md#3-premature-execution-overwriting-data-)). This example stores
-the message in the same transaction and sends it after the commit, with retries and in creation order. The order holds
+the message in the same transaction and sends it after the commit, with retries and in creation order per membership:
+a failing message holds back the later messages of its membership, never those of other memberships. The order holds
 only with a single scheduler, see the note below. Retries deliver at least once, so the receiving side needs
 the [Idempotency Pattern](../idempotency-pattern/README.md) against [duplicate delivery](../../CHALLENGES.md#4-duplicate-delivery-).
 
@@ -28,16 +29,18 @@ The outbox pattern consists of two main components:
 **Key Features:**
 
 - **Status Tracking**: Messages transition from `PENDING` → `SENT`
-- **Automatic Retries**: Failed messages are retried with retry count tracking
-- **Concurrent Scheduler Support**: Uses `SELECT FOR UPDATE SKIP LOCKED` to allow multiple scheduler instances
+- **Automatic Retries**: Failed messages are retried in the next scheduler run, with retry count tracking
+- **Ordered per Membership**: A failing message holds back the later messages of its membership; other memberships keep
+  flowing
 - **Audit Trail**: Sent messages remain in the database for historical tracking
 
 > **📘 Please note:** This pattern provides **at-least-once delivery** semantics. Messages may be sent multiple times
 > if a failure occurs after sending but before marking as SENT. Your process must be idempotent to handle duplicate
 > messages safely.
 >
-> Message ordering is based on creation time and may not guarantee strict ordering in all scenarios,
-> especially with concurrent schedulers or retries. Consider additional ordering logic for complex workflows.
+> The order holds for a single scheduler instance. With several instances, one instance could send the second message
+> of a membership while another is still sending the first. The [Combined Pattern](../combined-pattern/README.md) uses
+> an outbox library that keeps the order across instances.
 
 ## **Code Example** 💻
 
@@ -112,44 +115,34 @@ class ProcessEngineOutboxScheduler(
 
     @Scheduled(fixedDelay = 200) // Runs every 200ms
     fun sendMessages() {
-        log.debug { "Running scheduler to send messages to zeebe" }
-        var messagesProcessed = 0
-        while (processNextMessage()) messagesProcessed++
-        log.debug { "Scheduler finished. Processed $messagesProcessed messages" }
-    }
-
-    /**
-     * Processes a single message within a transaction using pessimistic locking.
-     * Returns true if a message was processed, false if no messages are available.
-     */
-    private fun processNextMessage() = performInTransaction {
-        val message = repository.findFirstByStatusWithLock(MessageStatus.PENDING)
-        if (message == null) {
-            false
-        } else {
-            trySendMessage(message)
-            true
+        var blockedCorrelationIds = emptySet<String>()
+        var messagesSent = 0
+        while (true) {
+            val attempt = attemptNextMessage(blockedCorrelationIds) ?: break
+            if (attempt.sent) messagesSent++ else blockedCorrelationIds = blockedCorrelationIds + attempt.correlationId
         }
+        log.debug { "Sent $messagesSent messages to zeebe, held back correlation ids $blockedCorrelationIds" }
     }
 
-    private fun trySendMessage(message: ProcessMessageEntity) {
-        try {
+    private fun attemptNextMessage(blockedCorrelationIds: Set<String>): SendAttempt? = performInTransaction {
+        repository.findFirstByStatusAndCorrelationIdNotInOrderByCreatedAtAsc(MessageStatus.PENDING, blockedCorrelationIds)
+            ?.let { message -> SendAttempt(message.correlationId, sent = trySendMessage(message)) }
+    }
+
+    private fun trySendMessage(message: ProcessMessageEntity): Boolean {
+        return try {
             sendMessage(message)
-            val sentMessage = message.copy(status = MessageStatus.SENT)
-            repository.save(sentMessage)
-            log.info { "Successfully sent message ${message.messageName}" }
+            repository.save(message.copy(status = MessageStatus.SENT))
+            true
         } catch (e: Exception) {
-            val retryCount = message.retryCount + 1
-            val retryMessage = message.copy(retryCount = retryCount)
-            repository.save(retryMessage)
-            log.warn(e) { "Retrying message ${message.messageName} (attempt $retryCount)" }
+            repository.save(message.copy(retryCount = message.retryCount + 1))
+            false
         }
     }
 
     private fun sendMessage(message: ProcessMessageEntity) {
         val variables = objectMapper.readValue(message.variables, object : TypeReference<Map<String, Any>>() {})
         val messageId = "${message.correlationId}-${message.messageName}"
-        log.info { "Sending message ${message.messageName} with messageId $messageId and variables $variables" }
         camundaClient.newPublishMessageCommand()
             .messageName(message.messageName)
             .correlationKey(message.correlationId)
@@ -160,25 +153,29 @@ class ProcessEngineOutboxScheduler(
             .join()
     }
 
-    private fun <T> performInTransaction(block: () -> T): T {
-        val template = TransactionTemplate(transactionManager)
-        return template.execute { block() } ?: throw IllegalStateException("Transaction failed")
-    }
+    private fun <T> performInTransaction(block: () -> T?): T? =
+        TransactionTemplate(transactionManager).execute { block() }
+
+    private data class SendAttempt(val correlationId: String, val sent: Boolean)
 }
 ```
 
 **Key Implementation Details:**
 
 - **Scheduler Frequency**: Runs every **200ms** using `fixedDelay` (ensures previous run completes before next starts).
-- **One-at-a-Time Processing**: Uses a `while` loop to process messages one by one, stopping when no more PENDING
-  messages exist.
-- **Pessimistic Locking**: `findFirstByStatusWithLock()` uses `SELECT FOR UPDATE SKIP LOCKED`, allowing multiple
-  scheduler instances to run concurrently without conflicts.
+- **One-at-a-Time Processing**: Uses a `while` loop to process messages one by one, oldest first, stopping when no
+  PENDING message of an unblocked membership is left.
+- **Per-Membership Blocking**: When a send fails, the scheduler adds the message's `correlationId` to
+  `blockedCorrelationIds` and skips that membership for the rest of the run. Later messages of the membership wait, so
+  a `membershipConfirmed` never overtakes the `registrationSubmitted` that starts its process instance. Other
+  memberships are still sent, and the failed message is retried in the next run. Spring Data derives the query from
+  the method name, so there is no hand-written SQL:
   ```kotlin
   @Lock(LockModeType.PESSIMISTIC_WRITE)
-  @QueryHints(QueryHint(name = "jakarta.persistence.lock.timeout", value = "0"))
-  @Query("SELECT m FROM process_message m WHERE m.status = :status ORDER BY m.createdAt ASC")
-  fun findFirstByStatusWithLock(status: MessageStatus): ProcessMessageEntity?
+  fun findFirstByStatusAndCorrelationIdNotInOrderByCreatedAtAsc(
+      status: MessageStatus,
+      excludedCorrelationIds: Collection<String>,
+  ): ProcessMessageEntity?
   ```
 - **Direct Zeebe Client Usage**: The scheduler uses `CamundaClient` directly without an intermediate API layer,
   providing
@@ -228,7 +225,7 @@ sequenceDiagram
     Service ->> DB: 1. Save business data
     Service ->> DB: 2. Save message to outbox (status=PENDING)
     Service ->> DB: 3. Commit transaction
-    Scheduler ->> DB: 4. SELECT FOR UPDATE SKIP LOCKED (status=PENDING)
+    Scheduler ->> DB: 4. SELECT FOR UPDATE oldest PENDING, skipping blocked memberships
     DB -->> Scheduler: 5. Return locked message
 
     alt Message sent successfully (SUCCESS)
@@ -241,7 +238,7 @@ sequenceDiagram
         Zeebe -->> Scheduler: 6b. Failure (network/unavailable)
         Scheduler ->> DB: 7. Increment retryCount, keep status=PENDING
         Scheduler ->> DB: 8. Commit transaction
-        Note over Scheduler: Message will be retried on next run
+        Note over Scheduler: Membership blocked for this run, retried on next run
     end
 ```
 
@@ -250,25 +247,25 @@ sequenceDiagram
 - **Consistency**: Decouples message creation and sending, ensuring messages are stored reliably as part of the main
   transaction.
 - **Automatic Retry Logic**: Failed messages are automatically retried with retry count tracking.
-- **Concurrent Scheduler Support**: `SELECT FOR UPDATE SKIP LOCKED` allows multiple scheduler instances to run in
-  parallel without conflicts.
+- **Ordered per Membership**: A message never overtakes an earlier, still failing message of the same membership.
 - **Decoupling**: Sending messages is not tied to the main service logic, reducing coupling and improving scalability.
 - **Fast Processing**: 200ms polling interval ensures low latency for message delivery.
 - **Audit Trail**: Messages are marked as SENT rather than deleted, providing a history of all process interactions.
-- **Isolation**: Each message is processed in its own transaction, preventing one failure from affecting others.
+- **Isolation**: Each message is processed in its own transaction, and a failing membership does not hold back the
+  others.
 
 ## **Downsides** ⚠️
 
-- **Processing Order**:
-  Messages are processed in creation time order (`createdAt`), but concurrent schedulers and retries may cause messages
-  to be sent out of order in some edge cases.
+- **Single Scheduler Instance**:
+  The order per membership holds only with one scheduler instance. Several instances need the ordering rule in the
+  database, as the outbox library in the [Combined Pattern](../combined-pattern/README.md) does.
 
 - **Minimal Latency**:
   While the 200ms polling interval is fast, there's still a delay between message creation and processing (up to 200ms).
 
 - **Unbounded Retries**:
-  Messages that consistently fail will be retried indefinitely. Consider implementing a max retry count or dead-letter
-  queue for production use.
+  Messages that consistently fail are retried in every run and hold back the later messages of their membership until
+  they succeed. Consider implementing a max retry count or dead-letter queue for production use.
 
 - **Database Growth**:
   SENT messages remain in the database for audit purposes. You'll need a cleanup strategy to archive or delete old
@@ -290,5 +287,5 @@ sequenceDiagram
 
 The outbox pattern provides a robust mechanism for ensuring reliable message delivery to Zeebe. It introduces retry
 logic, decouples message creation from processing, and provides flexibility for handling transient failures. While it
-has limitations like potential latency and lack of guaranteed message order, it is a solid choice for many distributed
+has limitations like potential latency and a single scheduler instance, it is a solid choice for many distributed
 systems.

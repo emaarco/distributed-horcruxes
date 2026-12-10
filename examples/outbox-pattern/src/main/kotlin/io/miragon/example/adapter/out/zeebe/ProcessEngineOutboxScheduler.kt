@@ -15,13 +15,13 @@ import java.time.Duration
 import java.time.temporal.ChronoUnit
 
 /**
- * This scheduler runs every 200 ms to process and send outbox messages to Zeebe.
- * The fixed delay of 200 ms ensures that each execution completes before the next one starts,
- * preventing concurrent processing of the same messages.
+ * Sends outbox messages to Zeebe every 200 ms, oldest first.
  *
- * Uses SELECT FOR UPDATE SKIP LOCKED to allow multiple schedulers to run concurrently
- * without processing the same messages. Each scheduler locks one message at a time,
- * processes it, and commits the transaction before fetching the next message.
+ * Messages that share a correlation id (one membership) must arrive in order: a confirmation is useless before the
+ * registration that starts its process instance. So when a message fails, the remaining messages of its correlation
+ * id are held back until the next run, while messages of other correlation ids are still sent.
+ *
+ * Built for a single scheduler instance. For several instances, see the combined-pattern example.
  */
 @Component
 class ProcessEngineOutboxScheduler(
@@ -35,37 +35,37 @@ class ProcessEngineOutboxScheduler(
 
     @Scheduled(fixedDelay = 200)
     fun sendMessages() {
-        log.debug { "Running scheduler to send messages to zeebe" }
-        var messagesProcessed = 0
-        while (processNextMessage()) messagesProcessed++
-        log.debug { "Scheduler finished sending messages to zeebe. Processed $messagesProcessed messages" }
+        var blockedCorrelationIds = emptySet<String>()
+        var messagesSent = 0
+        while (true) {
+            val attempt = attemptNextMessage(blockedCorrelationIds) ?: break
+            if (attempt.sent) messagesSent++ else blockedCorrelationIds = blockedCorrelationIds + attempt.correlationId
+        }
+        log.debug { "Sent $messagesSent messages to zeebe, held back correlation ids $blockedCorrelationIds" }
     }
 
     /**
-     * Processes a single message within a transaction using pessimistic locking.
-     * Returns true if a message was processed, false if no messages are available.
+     * Locks and sends the oldest pending message whose correlation id is not blocked, in its own transaction.
+     * Returns null when no such message is left.
      */
-    private fun processNextMessage() = performInTransaction {
-        val message = repository.findFirstByStatusWithLock(MessageStatus.PENDING)
-        if (message == null) {
-            false
-        } else {
-            trySendMessage(message)
-            true
-        }
+    private fun attemptNextMessage(blockedCorrelationIds: Set<String>): SendAttempt? = performInTransaction {
+        repository.findFirstByStatusAndCorrelationIdNotInOrderByCreatedAtAsc(MessageStatus.PENDING, blockedCorrelationIds)
+            ?.let { message -> SendAttempt(message.correlationId, sent = trySendMessage(message)) }
     }
 
-    private fun trySendMessage(message: ProcessMessageEntity) {
-        try {
+    private fun trySendMessage(message: ProcessMessageEntity): Boolean {
+        return try {
             sendMessage(message)
             val sentMessage = message.copy(status = MessageStatus.SENT)
             repository.save(sentMessage)
             log.info { "Successfully sent message ${message.messageName} with correlationId ${message.correlationId}" }
+            true
         } catch (e: Exception) {
             val retryCount = message.retryCount + 1
             val retryMessage = message.copy(retryCount = retryCount)
             repository.save(retryMessage)
-            log.warn(e) { "Retrying to send message ${message.messageName} (attempt $retryCount)" }
+            log.warn(e) { "Retrying to send message ${message.messageName} (attempt $retryCount) in the next run" }
+            false
         }
     }
 
@@ -83,8 +83,8 @@ class ProcessEngineOutboxScheduler(
             .join()
     }
 
-    private fun <T> performInTransaction(block: () -> T): T {
-        val template = TransactionTemplate(transactionManager)
-        return template.execute { block() } ?: throw IllegalStateException("Transaction did not return a result")
-    }
+    private fun <T> performInTransaction(block: () -> T?): T? =
+        TransactionTemplate(transactionManager).execute { block() }
+
+    private data class SendAttempt(val correlationId: String, val sent: Boolean)
 }
