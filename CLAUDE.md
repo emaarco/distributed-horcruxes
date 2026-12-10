@@ -73,7 +73,8 @@ Assertions go through the Camunda v2 REST API (`process-instances/search`, `elem
 workflow runs the suite as a matrix over after-transaction, outbox-pattern, idempotency-pattern, combined-pattern and
 saga-pattern, each with a fresh stack. Locally the spot capacity is in-memory (restart the app between runs) and both
 process definitions share the start message, so reset the stack (`docker-compose down -v`) when switching between
-saga-pattern and the other examples.
+saga-pattern and the other examples. Switching between the port-8081 examples needs no reset: each has its own
+database schema.
 
 ### BPMN Model Generation
 
@@ -215,12 +216,11 @@ Messages: `miravelo.registrationSubmitted` (start), `miravelo.membershipConfirme
 ### Database Configuration
 
 - PostgreSQL with Hibernate JPA, all examples connect to the same database `example_database`
-- combined-pattern: Flyway migrations in `src/main/resources/db/migration` own the schema, Hibernate only validates
-  (`ddl-auto: validate`). It uses its own Postgres schema `combined_pattern` (`currentSchema` in the JDBC URL plus
-  `spring.flyway.default-schema`), so its tables don't collide with the other examples
+- Flyway migrations in each module's `src/main/resources/db/migration` own the schema, Hibernate only validates
+  (`ddl-auto: validate`). Change an entity only together with a new migration
+- Each example uses its own Postgres schema named after the module (`combined_pattern`, `saga_pattern`, ...) via
+  `currentSchema` in the JDBC URL plus `spring.flyway.default-schema`, so their tables don't collide
 - Migrated data survives app restarts; reset it with `docker-compose down -v`
-- The other examples still recreate their tables on startup (`ddl-auto: create`, `create-drop` in outbox-pattern and
-  saga-pattern)
 - namastack-outbox: its schema initialization is disabled, `V2__create_outbox_tables.sql` is a verbatim copy of the
   library's `schema/postgres/outbox-tables.sql`. `NamastackOutboxSchemaTest` compares that script with the snapshot in
   `src/test/resources/namastack/`. When a namastack upgrade fails it, add a new migration with the schema difference

@@ -43,7 +43,7 @@ kotlin_logging = { module = "io.github.microutils:kotlin-logging", version.ref =
 
 [bundles]
 defaultService = ["kotlin-reflect", "kotlin_logging", "aop", "devtools", "actuator", "web", "zeebeSdk"]
-database = ["jpa", "postgres"]
+database = ["jpa", "postgres", "flyway", "flywayPostgres"]
 test = ["spring_test", "mockito", "mockk", "spring_mockk", "kotlin_mockito"]
 
 [plugins]

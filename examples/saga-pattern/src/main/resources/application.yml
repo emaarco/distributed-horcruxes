@@ -13,16 +13,18 @@ server:
 
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:5432/example_database
+    url: jdbc:postgresql://localhost:5432/example_database?currentSchema=saga_pattern
     username: admin
     password: admin
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
-      ddl-auto: create-drop
+      ddl-auto: validate
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
+  flyway:
+    default-schema: saga_pattern
 
 logging:
   level:
