@@ -6,7 +6,6 @@ import io.camunda.client.api.response.ActivatedJob
 import io.miragon.example.adapter.process.ServiceTasks
 import io.miragon.example.application.port.`in`.SendWelcomeMailUseCase
 import io.miragon.example.domain.MembershipId
-import io.miragon.example.domain.OperationId
 import mu.KotlinLogging
 import org.springframework.stereotype.Component
 import java.util.*
@@ -21,7 +20,7 @@ class SendWelcomeMailWorker(private val useCase: SendWelcomeMailUseCase) {
         log.debug { "Received Zeebe job to send welcome mail: $membershipId" }
         useCase.sendWelcomeMail(
             MembershipId(UUID.fromString(membershipId)),
-            OperationId("$membershipId-${job.elementId}")
+            job.operationId(membershipId)
         )
     }
 }

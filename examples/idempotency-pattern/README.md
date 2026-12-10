@@ -16,13 +16,13 @@ messages your service sends to Zeebe, see the [Outbox Pattern](../outbox-pattern
 
 The idempotency pattern consists of three main components:
 
-1. **OperationId Value Object**: A composite key combining `membershipId-elementId` for business-driven idempotency tracking
+1. **OperationId Value Object**: A composite key `membershipId-elementId-elementInstanceKey` that identifies one execution of a task
 2. **ProcessedOperations Table**: Database table that records completed operations with their operationId and timestamp
 3. **IdempotentOperationExecutor**: A central component that performs the Check → Execute → Record cycle; services wrap their business logic in it
 
 **Key Features:**
 
-- **Composite OperationId**: Uses `membershipId-elementId` instead of internal job keys for meaningful tracking
+- **Composite OperationId**: Identifies one execution of a task by its element instance, readable through the membership and element id
 - **Centralized Check**: The Check → Execute → Record logic lives in one reusable executor, not in every service
 - **Service-Layer Implementation**: Idempotency logic lives in the application layer, not in workers (clean separation of concerns)
 - **Atomic Pattern**: Check → Execute → Record happens in single `@Transactional` boundary
@@ -133,16 +133,24 @@ class SendConfirmationMailWorker(
         log.debug { "Received Zeebe job to send confirmation mail: $membershipId" }
         useCase.sendConfirmationMail(
             MembershipId(UUID.fromString(membershipId)),
-            OperationId("$membershipId-${job.elementId}")
+            job.operationId(membershipId)
         )
     }
 }
+
+internal fun ActivatedJob.operationId(membershipId: String) =
+    OperationId("$membershipId-$elementId-$elementInstanceKey")
 ```
 
 **Composite OperationId Construction:**
-- Format: `membershipId-elementId`
-- Example: `550e8400-e29b-41d4-a716-446655440000-serviceTask_claimMembership`
-- Business-driven: Tied to domain entity (membership) and BPMN element, not internal Zeebe job keys
+- Format: `membershipId-elementId-elementInstanceKey`
+- Example: `550e8400-e29b-41d4-a716-446655440000-serviceTask_claimMembership-2251799813685374`
+- One execution of a task: Zeebe keeps the element instance key when it redelivers a job after a timeout, a lost
+  completion or a failure, so a duplicate is detected.
+- Every new execution gets a new element instance key. The non-interrupting reminder timer runs
+  `serviceTask_resendConfirmationMail` again and again; with `membershipId-elementId` alone, every reminder after the
+  first would be skipped as a duplicate.
+- Membership and element id keep the rows in `processed_operations` readable.
 
 ### **Spot Capacity: Solving the Idempotency Problem** 🎟️
 
@@ -175,7 +183,7 @@ class ClaimMembershipService(
 **How It Works:**
 
 1. Worker handles the `membership.claimMembership` job
-2. Constructs `OperationId` from `membershipId-serviceTask_claimMembership`
+2. Constructs `OperationId` from `membershipId-serviceTask_claimMembership-elementInstanceKey`
 3. The executor checks if this exact operation was already processed
 4. If already processed: skip the reservation and answer from the stored membership status
 5. If not processed: reserve a spot, update the membership AND record the operation (atomic)
@@ -204,7 +212,7 @@ sequenceDiagram
     participant DB
 
     Zeebe->>Worker: 1. Trigger job (may be retry)
-    Worker->>Worker: 2. Construct operationId<br/>(membershipId-elementId)
+    Worker->>Worker: 2. Construct operationId<br/>(membershipId-elementId-elementInstanceKey)
     Worker->>Service: 3. Call service with operationId
     Service->>DB: 4. Check if operationId exists<br/>in processed_operations
 

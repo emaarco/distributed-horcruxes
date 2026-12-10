@@ -172,7 +172,8 @@ Saves messages to DB table in same transaction. Background scheduler sends them 
 #### Idempotency Pattern (`examples/idempotency-pattern`)
 
 Services wrap their business logic in a central `IdempotentOperationExecutor` (`runOnce`), which checks the
-`processed_operations` table before executing. Uses composite key: `membershipId-elementId`.
+`processed_operations` table before executing. Uses composite key: `membershipId-elementId-elementInstanceKey`
+(one execution of a task; redelivered jobs keep the element instance key, each reminder gets a new one).
 **Pattern**: Check if processed → Execute → Record completion (all in one transaction).
 
 #### Combined Pattern (`examples/combined-pattern`)
