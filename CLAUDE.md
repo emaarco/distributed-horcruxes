@@ -177,7 +177,8 @@ Services wrap their business logic in a central `IdempotentOperationExecutor` (`
 
 #### Combined Pattern (`examples/combined-pattern`)
 
-Merges both: outbound messages go through the outbox (`process_message` table + scheduler with `messageId` dedup),
+Merges both: outbound messages go through the namastack-outbox library (records keyed by `membershipId`, so one
+membership's messages stay in order; retries with backoff; `messageId` dedup),
 inbound jobs are made idempotent via `processed_operations`. Outbox secures service → Zeebe, idempotency secures
 Zeebe → service — addresses all six challenges.
 

@@ -6,7 +6,9 @@ on its own only covers one direction of the boundary between your application an
 whole round-trip safe:
 
 - **Outbox** secures the **outgoing** path (service → Zeebe): messages are written to a database table inside the
-  business transaction and delivered reliably by a scheduler with retries and `messageId` deduplication.
+  business transaction and delivered reliably with retries and `messageId` deduplication. Unlike the hand-written
+  [Outbox example](../outbox-pattern/README.md), this one uses the [namastack-outbox](https://github.com/namastack/namastack-outbox)
+  library instead of its own table and scheduler.
 - **Idempotency** secures the **incoming** path (Zeebe → service): job workers record completed operations so that
   Zeebe's at-least-once retries never execute the same work twice.
 
@@ -37,10 +39,10 @@ once even if it is retried.
 The example uses the same Inner Circle membership process as the other examples and wires the two mechanisms
 together:
 
-1. **Outbound (Outbox)** — `ProcessMessagePersistenceAdapter` implements the `MembershipProcess` port
-   and writes a `PENDING` row into the `process_message` table inside the service transaction. The
-   `ProcessEngineOutboxScheduler` polls every 200ms, sends messages to Zeebe with a unique `messageId`, and marks
-   them `SENT` (or increments `retryCount` on failure).
+1. **Outbound (Outbox)** — `ProcessMessageOutboxAdapter` implements the `MembershipProcess` port and schedules a
+   `ProcessMessage` in the namastack outbox inside the service transaction, keyed by the `membershipId`. The library
+   polls every 200ms and hands each record to `ProcessMessagePublisher`, which publishes it to Zeebe with a unique
+   `messageId`. Failed publishes are retried with exponential backoff.
 2. **Inbound (Idempotency)** — every job worker builds a composite `OperationId` (`membershipId-elementId`) and
    the services wrap their business logic in a central `IdempotentOperationExecutor` that applies the
    **Check → Execute → Record** pattern against the `processed_operations` table, all inside one
@@ -60,34 +62,51 @@ The service stores the membership and the outbox message in a single transaction
 @Transactional
 class RegisterMembershipService(
     private val repository: MembershipRepository,
-    private val processPort: MembershipProcess, // -> ProcessMessagePersistenceAdapter
+    private val processPort: MembershipProcess, // -> ProcessMessageOutboxAdapter
 ) : RegisterMembershipUseCase {
 
     override fun register(command: RegisterMembershipUseCase.Command): MembershipId {
         val membership = Membership(email = command.email, name = command.name)
         repository.save(membership)                     // business data
-        processPort.submitRegistration(membership.id)   // outbox row (status = PENDING) - same transaction
+        processPort.submitRegistration(membership.id)   // outbox record - same transaction
         return membership.id
     }
 }
 ```
 
-The scheduler delivers the message reliably and uses a `messageId` so Zeebe deduplicates retries within the TTL:
+The adapter schedules the message with the `membershipId` as its outbox key:
 
 ```kotlin
-private fun sendMessage(message: ProcessMessageEntity) {
-    val variables = objectMapper.readValue(message.variables, object : TypeReference<Map<String, Any>>() {})
-    val messageId = "${message.correlationId}-${message.messageName}"
-    camundaClient.newPublishMessageCommand()
-        .messageName(message.messageName)
-        .correlationKey(message.correlationId)
-        .messageId(messageId)                       // engine-level deduplication
-        .variables(variables)
-        .timeToLive(Duration.of(10, ChronoUnit.SECONDS))
-        .send()
-        .join()
+outbox.schedule(message, membershipId)
+```
+
+The key decides the order. Messages of one membership are published one after another, and a message that keeps
+failing holds back the later messages of that membership instead of being skipped: a `membershipConfirmed` never
+overtakes the `registrationSubmitted` that starts its process instance. Other memberships are not held back.
+
+Once the transaction has committed, the library hands the record to the publisher. It uses a `messageId` so Zeebe
+deduplicates retries within the TTL, and treats `ALREADY_EXISTS` as delivered:
+
+```kotlin
+@OutboxHandler(id = "zeebe.publish-process-message")
+fun publish(message: ProcessMessage) {
+    val messageId = "${message.correlationKey}-${message.messageName}"
+    try {
+        camundaClient.newPublishMessageCommand()
+            .messageName(message.messageName)
+            .correlationKey(message.correlationKey)
+            .messageId(messageId)                   // engine-level deduplication
+            .variables(message.variables)
+            .timeToLive(MESSAGE_TIME_TO_LIVE)
+            .send()
+            .join()
+    } catch (e: ClientStatusException) {
+        if (e.statusCode != Status.Code.ALREADY_EXISTS) throw e // anything else: retry with backoff
+    }
 }
 ```
+
+Polling and retries are configured in `application.yml` under `namastack.outbox`.
 
 ### **Inbound: Idempotent Workers**
 
@@ -143,16 +162,16 @@ still commit atomically.
 sequenceDiagram
     participant Service
     participant DB
-    participant Scheduler
+    participant Outbox as Outbox (namastack)
     participant Zeebe
     participant Worker
 
     Note over Service,DB: Outbound path (Outbox)
-    Service ->> DB: 1. Save business data + outbox row (PENDING)
+    Service ->> DB: 1. Save business data + outbox record (key = membershipId)
     Service ->> DB: 2. Commit transaction (atomic)
-    Scheduler ->> DB: 3. SELECT FOR UPDATE SKIP LOCKED (PENDING)
-    Scheduler ->> Zeebe: 4. Publish message (with messageId)
-    Scheduler ->> DB: 5. Mark SENT (or increment retryCount)
+    Outbox ->> DB: 3. Poll the oldest open record per key
+    Outbox ->> Zeebe: 4. Publish message (with messageId)
+    Outbox ->> DB: 5. Mark COMPLETED (or schedule a retry with backoff)
 
     Note over Zeebe,DB: Inbound path (Idempotency)
     Zeebe ->> Worker: 6. Trigger job (may be a retry)
@@ -168,19 +187,21 @@ sequenceDiagram
 
 ## **Advantages** 🎉
 
-- **Guaranteed delivery**: Messages survive failures via the outbox and are retried until sent.
+- **Guaranteed delivery**: Messages survive failures via the outbox and are retried with backoff.
+- **Ordered per membership**: A message never overtakes an earlier, still failing message of the same membership.
 - **No duplicate execution**: Idempotency checks plus `messageId` deduplication prevent double side effects.
 - **Transactional consistency**: Business data and outbox message commit all-or-nothing.
 - **Resilience**: Tolerates database failures, network issues, and Zeebe retries on both sides of the boundary.
 
 ## **Downsides** ⚠️
 
-- **More moving parts**: A scheduler, an outbox table, and a `processed_operations` table to operate and monitor.
+- **More moving parts**: An outbox library with its own tables, and a `processed_operations` table to operate and
+  monitor.
 - **Latency**: The 200ms polling interval adds a small delay before messages reach Zeebe.
-- **Table growth**: Both `process_message` (SENT rows) and `processed_operations` grow over time and need a cleanup
-  strategy.
-- **Unbounded retries**: Failing messages are retried indefinitely; add a max-retry / dead-letter strategy for
-  production.
+- **Table growth**: Both `outbox_record` (completed records) and `processed_operations` grow over time and need a
+  cleanup strategy.
+- **Failed messages need a human**: After 10 retries (about 5 minutes) a record is marked `FAILED`. Until someone
+  resolves it, the later messages of that membership wait.
 
 ## **When to Use This Pattern?**
 
