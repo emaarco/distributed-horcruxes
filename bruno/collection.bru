@@ -21,9 +21,9 @@ script:pre-request {
       }
       if (Date.now() >= deadline) {
         const where = (config.method || 'get').toUpperCase() + ' ' + config.url;
-        console.log('pollUntil: condition not met after ' + attempts + ' attempt(s) / '
-          + timeoutMs + 'ms (' + where + ', last status ' + (last && last.status) + ')');
-        return last;
+        throw new Error('pollUntil: condition not met after ' + attempts + ' attempt(s) / '
+          + timeoutMs + 'ms (' + where + ', last status ' + last.status
+          + ', last body ' + JSON.stringify(last.data) + ')');
       }
       await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
@@ -52,6 +52,17 @@ script:pre-request {
   globalThis.awaitElement = function (processInstanceKey, elementId, state, opts) {
     return globalThis.pollSearch('/element-instances/search',
       globalThis.elementFilter(processInstanceKey, elementId, state), globalThis.hasItems, opts);
+  };
+
+  globalThis.awaitInstance = async function (membershipId) {
+    const found = await globalThis.pollSearch('/process-instances/search',
+      globalThis.instanceFilter(membershipId), globalThis.hasItems);
+    return found.data.items[0].processInstanceKey;
+  };
+
+  globalThis.awaitInstanceState = function (membershipId, state) {
+    return globalThis.pollSearch('/process-instances/search', globalThis.instanceFilter(membershipId),
+      (body) => globalThis.hasItems(body) && body.items[0].state === state);
   };
 
   globalThis.registerMembership = function (email) {

@@ -25,8 +25,7 @@ body:json {
 }
 
 script:pre-request {
-  const instance = await pollSearch("/process-instances/search", instanceFilter(bru.getVar("membershipId")), hasItems);
-  const key = instance.data.items[0].processInstanceKey;
+  const key = await awaitInstance(bru.getVar("membershipId"));
   await awaitElement(key, "receiveTask_confirmMembership", "ACTIVE");
 }
 
