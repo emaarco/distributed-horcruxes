@@ -5,7 +5,7 @@
 
 **Understand the distributed transaction problem between your database and Camunda 8, and fix it with patterns you can run and copy.**
 
-Six runnable Kotlin examples on Spring Boot 4.1 and Camunda 8.10 reproduce the problem and fix it one pattern at a time:
+Six runnable Kotlin examples on Spring Boot 4.2 and Camunda 8.10 reproduce the problem and fix it one pattern at a time:
 examples to learn from and copy, not a library.
 
 ## The problem
