@@ -62,9 +62,12 @@ Each module keeps its process model in `src/main/resources`: `inner-circle-membe
 with bpmn-to-code:
 
 ```bash
-./gradlew generateBpmnModelApi
+./gradlew generateBpmnModelApi --rerun
 npm ci && npm run lint:bpmn
 ```
+
+Commit the regenerated files in `adapter/process/` together with the model. The pull request build fails when they are
+out of date.
 
 ## End-to-end scenarios
 
