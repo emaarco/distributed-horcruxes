@@ -6,7 +6,7 @@ Ideas, fixes and new examples are welcome. Open an issue to discuss larger chang
 
 - JDK 21
 - Docker or Podman
-- Node.js 22 for the BPMN lint and the Bruno scenarios
+- Node.js 26 (version in `.nvmrc`) for the BPMN lint and the Bruno scenarios
 
 ## Repository layout
 

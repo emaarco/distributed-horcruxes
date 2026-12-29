@@ -57,7 +57,7 @@ compensation like the saga example.
 
 ## Get started
 
-You need JDK 21, Node.js 22 and Docker or Podman (`podman compose`).
+You need JDK 21, Node.js 26 and Docker or Podman (`podman compose`).
 
 1. Clone the repository and start Camunda 8 and PostgreSQL:
 
