@@ -94,6 +94,12 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      # Dependencies are downloaded here, not while the application starts. When build files change, the Gradle
+      # cache is empty and Maven Central may answer 429: back off for up to a minute per request instead of 3 s.
+      - name: Build the example application
+        run: |
+          ./gradlew :examples:${{ matrix.module }}:bootJar --no-daemon \
+            -Dorg.gradle.internal.repository.max.tentatives=7
       - name: Start the Camunda 8 stack
         run: docker compose -f stack/docker-compose.yml up -d
       - name: Wait for Zeebe to be ready
@@ -106,7 +112,7 @@ jobs:
           done
           echo "Zeebe did not start in time"; docker compose -f stack/docker-compose.yml logs --tail 200; exit 1
       - name: Start the example application
-        run: ./gradlew :examples:${{ matrix.module }}:bootRun --no-daemon > app.log 2>&1 &
+        run: java -jar examples/${{ matrix.module }}/build/libs/*.jar > app.log 2>&1 &
       - name: Wait for the application to be ready
         run: |
           PORT=$([ "${{ matrix.module }}" = "saga-pattern" ] && echo 8083 || echo 8081)
