@@ -71,7 +71,7 @@ cd bruno && npx --yes @usebruno/cli@4.0.0 run . --env saga --tags saga -r
 
 Assertions go through the Camunda v2 REST API (`process-instances/search`, `element-instances/search`). The pre-merge
 workflow runs the suite as a matrix over after-transaction, outbox-pattern, idempotency-pattern, combined-pattern and
-saga-pattern, each with a fresh stack. Locally the spot capacity is in-memory (restart the app between runs) and both
+saga-pattern, each with a fresh stack; the `Bruno result` job turns the matrix into one check. Locally the spot capacity is in-memory (restart the app between runs) and both
 process definitions share the start message, so reset the stack (`docker-compose down -v`) when switching between
 saga-pattern and the other examples. Switching between the port-8081 examples needs no reset: each has its own
 database schema.

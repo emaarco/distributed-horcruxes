@@ -132,3 +132,19 @@ jobs:
       - name: Dump stack logs on failure
         if: failure()
         run: docker compose -f stack/docker-compose.yml logs --tail 300
+
+  # The one required check for the whole Bruno matrix. Pushes to main skip the matrix on purpose; on a pull request
+  # a skipped or cancelled matrix is a failure.
+  bruno-result:
+    name: Bruno result
+    needs: bruno
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the expected matrix result
+        env:
+          RESULT: ${{ needs.bruno.result }}
+          EXPECTED: ${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}
+        run: |
+          echo "Bruno matrix: $RESULT (expected: $EXPECTED)"
+          [ "$RESULT" = "$EXPECTED" ]

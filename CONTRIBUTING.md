@@ -91,7 +91,7 @@ The scenarios assert process state through the Camunda v2 REST API and poll inst
 
 Every pull request to `main` runs the Gradle build, the BPMN lint and the Bruno suite against a fresh stack for each of
 after-transaction, outbox-pattern, idempotency-pattern, combined-pattern and saga-pattern. The base scenario is broken
-on purpose and stays out of the suite.
+on purpose and stays out of the suite. The `Bruno result` check is green only when all five modules pass.
 
 ## Commits
 
