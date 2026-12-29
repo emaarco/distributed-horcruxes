@@ -1,6 +1,7 @@
 import io.miragon.bpmn.adapter.GenerateBpmnModelsTask
 import io.miragon.bpmn.domain.shared.OutputLanguage
 import io.miragon.bpmn.domain.shared.ProcessEngine
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     alias(libs.plugins.kotlinJvm)
@@ -27,7 +28,7 @@ dependencies {
 
 tasks.named<GenerateBpmnModelsTask>("generateBpmnModelApi") {
     baseDir = "$projectDir/src/main/resources"
-    filePattern = "inner-circle-membership.bpmn"
+    filePattern = "**/*.bpmn"
     outputFolderPath = "$projectDir/src/main/kotlin"
     packagePath = "io.miragon.example.adapter.process"
     outputLanguage = OutputLanguage.KOTLIN
@@ -48,6 +49,6 @@ tasks.withType<Test> {
     useJUnitPlatform()
 }
 
-tasks.named("build") {
+tasks.withType<KotlinCompile> {
     dependsOn("generateBpmnModelApi")
 }

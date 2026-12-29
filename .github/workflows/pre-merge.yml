@@ -40,6 +40,18 @@ jobs:
       - name: Run Gradle Build
         run: ./gradlew build
 
+      # Step 5: Fail if the build regenerated a process API that differs from the committed one
+      - name: Verify Generated Process API
+        run: |
+          generated=':(glob)**/src/main/**/adapter/process/**'
+          stale=$(git status --porcelain --untracked-files=all -- "$generated")
+          if [ -n "$stale" ]; then
+            echo "::error::The committed process API is out of date. Run './gradlew generateBpmnModelApi --rerun' and commit the result."
+            echo "$stale"
+            git --no-pager diff -- "$generated"
+            exit 1
+          fi
+
   lint-bpmn:
     name: Lint BPMN Models
     if: github.event_name == 'pull_request'
